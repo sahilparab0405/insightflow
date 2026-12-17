@@ -1,0 +1,210 @@
+### InsightFlow API Request Collection
+### Compatible with VS Code REST Client and JetBrains HTTP Client.
+### Ensure Spring Boot (:8080) and Python Analytics (:8001) are running before executing.
+
+@baseUrl = http://localhost:8080
+@email = demo.analyst@insightflow.local
+@password = DemoPassword123!
+@datasetId = 00000000-0000-0000-0000-000000000000
+@reportId = 1
+
+### 1. System Health (Public)
+GET {{baseUrl}}/api/v1/health
+Accept: application/json
+
+### 2. OpenAPI Specification (Public)
+GET {{baseUrl}}/v3/api-docs
+Accept: application/json
+
+### 3. Register User
+POST {{baseUrl}}/api/v1/auth/register
+Content-Type: application/json
+
+{
+  "email": "{{email}}",
+  "password": "{{password}}",
+  "displayName": "Demo Analyst"
+}
+
+### 4. Login & Capture JWT Token
+# @name login
+POST {{baseUrl}}/api/v1/auth/login
+Content-Type: application/json
+
+{
+  "email": "{{email}}",
+  "password": "{{password}}"
+}
+
+@token = {{login.response.body.accessToken}}
+
+### 5. Current Authenticated User
+GET {{baseUrl}}/api/v1/auth/me
+Authorization: Bearer {{token}}
+
+### 6. Upload Sample CSV Dataset
+POST {{baseUrl}}/api/v1/datasets
+Authorization: Bearer {{token}}
+Content-Type: multipart/form-data; boundary=InsightFlowBoundary
+
+--InsightFlowBoundary
+Content-Disposition: form-data; name="file"; filename="sample-sales.csv"
+Content-Type: text/csv
+
+< ../sample-datasets/sample-sales.csv
+--InsightFlowBoundary--
+
+### 7. List Datasets (Paginated, Filtered, Sorted)
+GET {{baseUrl}}/api/v1/datasets?page=0&size=10&sort=created_desc
+Authorization: Bearer {{token}}
+
+### 8. Get Dataset Details & Profile
+GET {{baseUrl}}/api/v1/datasets/{{datasetId}}
+Authorization: Bearer {{token}}
+
+### 9. Get Profile & Paginated Preview
+GET {{baseUrl}}/api/v1/datasets/{{datasetId}}/profile?version=0
+Authorization: Bearer {{token}}
+
+###
+GET {{baseUrl}}/api/v1/datasets/{{datasetId}}/preview?version=0&page=0&size=25
+Authorization: Bearer {{token}}
+
+### 10. Clean Dataset (Creates Immutable v1, Preserves v0)
+POST {{baseUrl}}/api/v1/datasets/{{datasetId}}/clean
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "sourceVersion": 0,
+  "operations": [
+    {
+      "type": "fill_missing_categorical",
+      "column": "notes",
+      "strategy": "mode"
+    }
+  ]
+}
+
+### 11. List Dataset Versions & Switch Active Version
+GET {{baseUrl}}/api/v1/datasets/{{datasetId}}/versions
+Authorization: Bearer {{token}}
+
+###
+PATCH {{baseUrl}}/api/v1/datasets/{{datasetId}}/active-version
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "version": 1
+}
+
+### 12. Exploratory Data Analysis (Filtered)
+POST {{baseUrl}}/api/v1/datasets/{{datasetId}}/eda
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "version": 1,
+  "correlationMethod": "pearson",
+  "filters": [
+    {
+      "column": "region",
+      "operator": "in_list",
+      "value": "North,East"
+    }
+  ]
+}
+
+### 13. Chart Aggregation Query
+POST {{baseUrl}}/api/v1/datasets/{{datasetId}}/charts
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "version": 1,
+  "chartType": "bar",
+  "xColumn": "region",
+  "yColumn": "amount",
+  "aggregation": "sum",
+  "bins": 12,
+  "filters": []
+}
+
+### 14. Generate & Fetch Deterministic Insights
+POST {{baseUrl}}/api/v1/datasets/{{datasetId}}/insights
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "version": 1,
+  "filters": []
+}
+
+###
+GET {{baseUrl}}/api/v1/datasets/{{datasetId}}/insights?version=1
+Authorization: Bearer {{token}}
+
+### 15. Live Dashboard Summary & Filtered Analysis History
+GET {{baseUrl}}/api/v1/dashboard/summary
+Authorization: Bearer {{token}}
+
+###
+GET {{baseUrl}}/api/v1/analyses?page=0&size=10
+Authorization: Bearer {{token}}
+
+### 16. Analytical Summary Exports (CSV & JSON)
+POST {{baseUrl}}/api/v1/datasets/{{datasetId}}/exports/summary
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "datasetVersion": 1,
+  "format": "csv",
+  "filters": []
+}
+
+###
+POST {{baseUrl}}/api/v1/datasets/{{datasetId}}/exports/summary
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "datasetVersion": 1,
+  "format": "json",
+  "filters": []
+}
+
+### 17. Generate PDF Report, List Reports & Download PDF
+POST {{baseUrl}}/api/v1/datasets/{{datasetId}}/reports
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "datasetVersion": 1,
+  "title": "Sales Quality & Performance Report",
+  "includeRawStats": true,
+  "includeInsights": true,
+  "charts": [
+    {
+      "chartType": "bar",
+      "xColumn": "region",
+      "yColumn": "amount",
+      "aggregation": "sum",
+      "bins": 12
+    }
+  ],
+  "filters": []
+}
+
+###
+GET {{baseUrl}}/api/v1/reports?page=0&size=20
+Authorization: Bearer {{token}}
+
+###
+GET {{baseUrl}}/api/v1/reports/{{reportId}}/download
+Authorization: Bearer {{token}}
+
+### 18. Delete Dataset (Cascades Metadata + Cleans Stored CSV/PDF Files)
+DELETE {{baseUrl}}/api/v1/datasets/{{datasetId}}
+Authorization: Bearer {{token}}
