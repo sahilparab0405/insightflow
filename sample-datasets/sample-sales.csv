@@ -1,0 +1,13 @@
+order_id,order_date,region,amount,is_returned,notes
+1001,2026-01-05,North,"1,234.56",false,First order
+1002,2026-01-06,South,250.00,false,Standard delivery
+1003,2026-01-07,North,-45.50,true,Refund adjustment
+1004,2026-01-08,East,890.25,false,Priority shipping
+1005,2026-01-09,West,120.00,false,
+1006,2026-01-10,North,540.00,false,Repeat buyer
+1007,2026-01-11,South,"2,100.00",false,Bulk order
+1008,2026-01-12,East,310.75,false,NA
+1009,2026-01-13,West,760.40,false,Promo applied
+1010,2026-01-14,North,415.00,false,Regular order
+1011,2026-01-15,South,199.99,true,Damaged box
+1012,2026-01-16,East,"1,050.00",false,Corporate order
