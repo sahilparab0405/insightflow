@@ -1,6 +1,6 @@
 # InsightFlow – Implementation Checklist
 
-**Current Phase:** Phase 10 In Progress (GitHub Preparation & Release)  
+**Current Phase:** Phase 10 Complete (GitHub Preparation & Clean-Clone Release Verification Complete)  
 **Workspace Directory:** `<project-root>` (`insightflow/`)
 
 ---
@@ -103,8 +103,8 @@
 ## Phase 10 – GitHub Preparation
 - [x] Finalize `docs/architecture.md`, `docs/api-contracts.md`, Postman/`.http` collection, `sample-datasets/`
 - [x] Complete `README.md` with honest status, setup guide, screenshots, diagrams, and AI-disclosure statement
-- [ ] Verify clean-clone setup from README and full test suite pass
-- [ ] Write `docs/walkthrough-phase-10.md` and Phase 10 report
+- [x] Verify clean-clone setup from README and full test suite pass
+- [x] Write `docs/walkthrough-phase-10.md` and Phase 10 report
 
 ---
 
@@ -122,5 +122,5 @@
 - [x] Authentication and ownership checks are verified
 - [x] All test suites pass and responsive layouts are verified
 - [x] README, diagrams, screenshots and sample datasets are complete
-- [ ] A fresh clone runs by following the README
-- [x] The owner can explain every phase using the walkthrough documents (Phases 0–9 complete; Phase 10 in progress)
+- [x] A fresh clone runs by following the README
+- [x] The owner can explain every phase using the walkthrough documents
