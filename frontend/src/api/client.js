@@ -1,7 +1,8 @@
 import axios from 'axios';
 import { clearAuthSession, getAuthToken } from '../utils/authStorage';
 
-const baseURL = import.meta.env.VITE_API_BASE_URL || '';
+const rawBaseUrl = import.meta.env.VITE_API_BASE_URL || '';
+const baseURL = rawBaseUrl.replace(/\/+$/, '');
 
 let unauthorizedHandler = () => {
   if (
@@ -19,7 +20,7 @@ export function setUnauthorizedHandler(handler) {
 
 export const apiClient = axios.create({
   baseURL,
-  timeout: 30000,
+  timeout: 95000,
 });
 
 apiClient.interceptors.request.use((config) => {
@@ -45,4 +46,15 @@ apiClient.interceptors.response.use(
 export async function fetchSystemHealth() {
   const response = await apiClient.get('/api/v1/health');
   return response.data;
+}
+
+export async function warmUpBackendQuietly() {
+  if (!baseURL) {
+    return null;
+  }
+  try {
+    return await fetchSystemHealth();
+  } catch {
+    return null;
+  }
 }

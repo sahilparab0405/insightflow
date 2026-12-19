@@ -1,10 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { apiClient, setUnauthorizedHandler } from './client';
+import { apiClient, setUnauthorizedHandler, warmUpBackendQuietly } from './client';
 import { clearAuthSession, getAuthToken, setAuthToken, setStoredUser } from '../utils/authStorage';
 
 describe('Axios Auth & 401 Interceptor', () => {
   beforeEach(() => {
     clearAuthSession();
+  });
+
+  it('configures cold-start resilient timeout and handles warm-up failures safely', async () => {
+    expect(apiClient.defaults.timeout).toBe(95000);
+    await expect(warmUpBackendQuietly()).resolves.toBeNull();
   });
 
   it('attaches Bearer token on outgoing requests when token is stored', async () => {

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { validateRegisterForm } from '../../utils/validation';
+import { resolveAuthErrorMessage, useAuthColdStart } from './useAuthColdStart';
 
 export default function RegisterPage() {
   const navigate = useNavigate();
@@ -15,6 +16,7 @@ export default function RegisterPage() {
   const [errors, setErrors] = useState({});
   const [submitError, setSubmitError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const slowWakeup = useAuthColdStart(submitting);
 
   if (isAuthenticated) {
     return <Navigate to="/datasets" replace />;
@@ -46,7 +48,10 @@ export default function RegisterPage() {
       navigate('/datasets', { replace: true });
     } catch (err) {
       setSubmitError(
-        err.response?.data?.message || 'Unable to create account. Please check your details and try again.'
+        resolveAuthErrorMessage(
+          err,
+          'Unable to create account. Please check your details and try again.'
+        )
       );
     } finally {
       setSubmitting(false);
@@ -157,6 +162,12 @@ export default function RegisterPage() {
               </p>
             )}
           </div>
+
+          {slowWakeup && !submitError && (
+            <p role="status" className="rounded-control border border-surface-border bg-canvas p-3 text-xs text-ink-muted">
+              Waking up the free demo backend — your first request can take 30–60 seconds.
+            </p>
+          )}
 
           {submitError && (
             <div

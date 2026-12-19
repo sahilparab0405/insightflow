@@ -80,4 +80,26 @@ describe('Auth Pages Validation & API Integration', () => {
       );
     });
   });
+
+  it('shows cold-start friendly message when LoginPage encounters network timeout', async () => {
+    vi.spyOn(authApi, 'loginUser').mockRejectedValue(new Error('timeout of 95000ms exceeded'));
+
+    render(
+      <MemoryRouter>
+        <AuthProvider>
+          <LoginPage />
+        </AuthProvider>
+      </MemoryRouter>
+    );
+
+    fireEvent.change(screen.getByLabelText('Email address'), {
+      target: { value: 'student@example.com' },
+    });
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'password123' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Sign In' }));
+
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent('The server is still waking up or unreachable');
+    });
+  });
 });

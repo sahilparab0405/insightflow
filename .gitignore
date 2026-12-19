@@ -1,5 +1,7 @@
 # Environment & secrets
 .env
+.env.*
+!.env.example
 *.env.local
 
 # Local review packages (kept locally, excluded from public Git history)
