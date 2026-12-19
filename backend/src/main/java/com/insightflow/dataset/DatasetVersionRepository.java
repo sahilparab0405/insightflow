@@ -26,5 +26,8 @@ public interface DatasetVersionRepository extends JpaRepository<DatasetVersion, 
     List<DatasetVersion> findByStatusAndCreatedAtBeforeWithDatasetAndUser(
             @Param("status") DatasetStatus status, @Param("cutoff") Instant cutoff);
 
+    @Query("SELECT dv.storedName FROM DatasetVersion dv WHERE dv.dataset.id = :datasetId AND dv.storedName IS NOT NULL")
+    List<String> findStoredNamesByDatasetId(@Param("datasetId") UUID datasetId);
+
     void deleteByDatasetIdAndVersionNumber(UUID datasetId, int versionNumber);
 }

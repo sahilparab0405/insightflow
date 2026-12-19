@@ -12,6 +12,7 @@ class InternalInsightsRequest(BaseModel):
     dataset_version: int = Field(ge=0)
     stored_name: str | None = Field(default=None, max_length=64)
     filters: list[FilterRuleSchema] = Field(default_factory=list, max_length=20)
+    source_url: str | None = Field(default=None, max_length=4096)
 
 
 class InsightItemSchema(BaseModel):

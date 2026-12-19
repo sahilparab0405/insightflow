@@ -44,11 +44,11 @@ public class Analysis {
     private AnalysisType type;
 
     @JdbcTypeCode(SqlTypes.JSON)
-    @Column(name = "parameters_json", columnDefinition = "json")
+    @Column(name = "parameters_json")
     private Map<String, Object> parametersJson;
 
     @JdbcTypeCode(SqlTypes.JSON)
-    @Column(name = "result_json", columnDefinition = "json")
+    @Column(name = "result_json")
     private Map<String, Object> resultJson;
 
     @Enumerated(EnumType.STRING)

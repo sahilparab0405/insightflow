@@ -51,11 +51,11 @@ public class Insight {
     private String description;
 
     @JdbcTypeCode(SqlTypes.JSON)
-    @Column(name = "columns_json", columnDefinition = "json", nullable = false)
+    @Column(name = "columns_json", nullable = false)
     private List<String> columnsJson;
 
     @JdbcTypeCode(SqlTypes.JSON)
-    @Column(name = "evidence_json", columnDefinition = "json", nullable = false)
+    @Column(name = "evidence_json", nullable = false)
     private Map<String, Object> evidenceJson;
 
     @Column(columnDefinition = "TEXT", nullable = false)

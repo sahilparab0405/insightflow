@@ -1,9 +1,11 @@
 import csv
 import math
 import os
+import tempfile
 import time
 from collections import Counter
 from pathlib import Path
+from uuid import UUID
 
 import pandas as pd
 from fastapi import HTTPException, status
@@ -24,7 +26,12 @@ from app.services.typing import (
     parse_numeric_value,
 )
 from app.utils.file_lock import ExclusiveFileLock, LeaseLockError
-from app.utils.path_resolver import resolve_cleaning_lease_paths, resolve_dataset_version_path
+from app.utils.path_resolver import (
+    resolve_cleaning_lease_paths,
+    resolve_dataset_version_path,
+    validate_stored_version_name,
+)
+from app.utils.remote_file import download_signed_csv, upload_signed_csv, validate_signed_url
 
 
 def _error(code: str, message: str, http_status: int = status.HTTP_400_BAD_REQUEST) -> HTTPException:
@@ -83,17 +90,140 @@ def trim_column_values(values: list[object]) -> tuple[list[object], int]:
     return new_vals, changed
 
 
+def _build_clean_response(
+    dataset_id: str,
+    payload: InternalCleanRequest,
+    *,
+    target_size: int,
+    new_profile,
+    before_col_info: dict[str, tuple[str, int]],
+    rows_before: int,
+    cols_before: int,
+    duplicates_before: int,
+    missing_before: int,
+    operation_logs: list[OperationLogSchema],
+) -> CleanResponseSchema:
+    after_col_map = {c.name: c for c in new_profile.columns}
+    column_changes: list[ColumnChangeSchema] = []
+    for col_name, (type_before, miss_before) in before_col_info.items():
+        after_col = after_col_map.get(col_name)
+        if after_col is None:
+            column_changes.append(
+                ColumnChangeSchema(
+                    name=col_name,
+                    status="dropped",
+                    typeBefore=type_before,
+                    typeAfter=None,
+                    missingBefore=miss_before,
+                    missingAfter=None,
+                )
+            )
+        else:
+            col_status = "converted" if after_col.detectedType != type_before else "retained"
+            column_changes.append(
+                ColumnChangeSchema(
+                    name=col_name,
+                    status=col_status,
+                    typeBefore=type_before,
+                    typeAfter=after_col.detectedType,
+                    missingBefore=miss_before,
+                    missingAfter=after_col.missingCount,
+                )
+            )
+
+    missing_after = sum(c.missingCount for c in new_profile.columns)
+    return CleanResponseSchema(
+        datasetId=dataset_id,
+        sourceVersion=payload.source_version,
+        newVersion=payload.target_version,
+        storedName=payload.target_stored_name,
+        sizeBytes=target_size,
+        rowsBefore=rows_before,
+        rowsAfter=new_profile.rowCount,
+        columnsBefore=cols_before,
+        columnsAfter=new_profile.columnCount,
+        missingCellsBefore=missing_before,
+        missingCellsAfter=missing_after,
+        duplicateRowsBefore=duplicates_before,
+        duplicateRowsAfter=new_profile.duplicateCount,
+        operationLogs=operation_logs,
+        columnChanges=column_changes,
+        operationsApplied=[op.model_dump() for op in payload.operations],
+        profile=new_profile,
+    )
+
+
 def clean_dataset_version(
     dataset_id: str,
     payload: InternalCleanRequest,
     *,
-    storage_root: Path,
+    storage_root: Path | None = None,
+    storage_mode: str = "local",
+    allowed_signed_url_hosts: tuple[str, ...] = (),
+    allow_insecure_local_urls: bool = False,
     max_file_size_mb: int,
     max_rows: int,
     max_columns: int,
 ) -> CleanResponseSchema:
     started_at = time.monotonic()
 
+    if storage_mode == "url":
+        try:
+            UUID(str(dataset_id))
+        except ValueError as exc:
+            raise _error("VALIDATION_ERROR", "dataset_id must be a valid UUID.") from exc
+        validate_stored_version_name(payload.source_version, payload.source_stored_name)
+        validate_stored_version_name(payload.target_version, payload.target_stored_name)
+        validate_signed_url(
+            payload.target_upload_url,
+            allowed_hosts=allowed_signed_url_hosts,
+            allow_insecure_local=allow_insecure_local_urls,
+        )
+
+        source_tmp = download_signed_csv(
+            payload.source_url or "",
+            max_file_size_mb=max_file_size_mb,
+            allowed_hosts=allowed_signed_url_hosts,
+            allow_insecure_local=allow_insecure_local_urls,
+        )
+        fd, staging_name = tempfile.mkstemp(prefix="if_clean_", suffix=".csv")
+        os.close(fd)
+        staging_tmp = Path(staging_name)
+        try:
+            staging_size, new_profile, before_col_info, rows_before, cols_before, duplicates_before, missing_before, operation_logs = _execute_transform_and_stage(
+                dataset_id,
+                payload,
+                source_tmp,
+                staging_tmp,
+                started_at=started_at,
+                max_file_size_mb=max_file_size_mb,
+                max_rows=max_rows,
+                max_columns=max_columns,
+            )
+            _check_budget(started_at, payload.execution_budget_seconds)
+            upload_signed_csv(
+                payload.target_upload_url or "",
+                staging_tmp,
+                allowed_hosts=allowed_signed_url_hosts,
+                allow_insecure_local=allow_insecure_local_urls,
+            )
+            return _build_clean_response(
+                dataset_id,
+                payload,
+                target_size=staging_size,
+                new_profile=new_profile,
+                before_col_info=before_col_info,
+                rows_before=rows_before,
+                cols_before=cols_before,
+                duplicates_before=duplicates_before,
+                missing_before=missing_before,
+                operation_logs=operation_logs,
+            )
+        finally:
+            source_tmp.unlink(missing_ok=True)
+            staging_tmp.unlink(missing_ok=True)
+
+    assert storage_root is not None
     source_path = resolve_dataset_version_path(
         storage_root,
         payload.user_id,
@@ -122,6 +252,61 @@ def clean_dataset_version(
             raise LeaseLockError("OPERATION_REVOKED", "Cleaning operation was revoked before execution.")
 
         try:
+            _, new_profile, before_col_info, rows_before, cols_before, duplicates_before, missing_before, operation_logs = _execute_transform_and_stage(
+                dataset_id,
+                payload,
+                source_path,
+                lease.staging_file,
+                started_at=started_at,
+                max_file_size_mb=max_file_size_mb,
+                max_rows=max_rows,
+                max_columns=max_columns,
+            )
+            _check_budget(started_at, payload.execution_budget_seconds)
+            with ExclusiveFileLock(lease.promote_lock, timeout_ms=2000, busy_code="OPERATION_BUSY"):
+                if lease.revoked_marker.exists():
+                    raise LeaseLockError(
+                        "OPERATION_REVOKED",
+                        "Cleaning operation was revoked prior to promotion; staged file discarded.",
+                    )
+                try:
+                    os.link(lease.staging_file, lease.target_file)
+                except FileExistsError as exc:
+                    raise _error(
+                        "VERSION_CONFLICT",
+                        f"Target version file '{payload.target_stored_name}' already exists.",
+                        http_status=status.HTTP_409_CONFLICT,
+                    ) from exc
+                lease.staging_file.unlink(missing_ok=True)
+
+            target_size = lease.target_file.stat().st_size
+            return _build_clean_response(
+                dataset_id,
+                payload,
+                target_size=target_size,
+                new_profile=new_profile,
+                before_col_info=before_col_info,
+                rows_before=rows_before,
+                cols_before=cols_before,
+                duplicates_before=duplicates_before,
+                missing_before=missing_before,
+                operation_logs=operation_logs,
+            )
+        finally:
+            lease.staging_file.unlink(missing_ok=True)
+
+
+def _execute_transform_and_stage(
+    dataset_id: str,
+    payload: InternalCleanRequest,
+    source_path: Path,
+    staging_file: Path,
+    *,
+    started_at: float,
+    max_file_size_mb: int,
+    max_rows: int,
+    max_columns: int,
+):
             _check_budget(started_at, payload.execution_budget_seconds)
             parsed = parse_and_validate_csv(
                 source_path,
@@ -428,9 +613,9 @@ def clean_dataset_version(
                 )
 
             _check_budget(started_at, payload.execution_budget_seconds)
-            df.to_csv(lease.staging_file, index=False, encoding="utf-8", na_rep="", quoting=csv.QUOTE_MINIMAL)
+            df.to_csv(staging_file, index=False, encoding="utf-8", na_rep="", quoting=csv.QUOTE_MINIMAL)
 
-            staging_size = lease.staging_file.stat().st_size
+            staging_size = staging_file.stat().st_size
             max_bytes = max_file_size_mb * 1024 * 1024
             if staging_size <= 0 or staging_size > max_bytes:
                 raise _error(
@@ -439,82 +624,23 @@ def clean_dataset_version(
                     http_status=status.HTTP_413_CONTENT_TOO_LARGE,
                 )
 
-            # Validate & profile staging file strictly BEFORE promoting to final version filename
+            # Validate & profile staging file strictly BEFORE promoting/uploading
             new_profile = profile_dataset(
                 dataset_id,
                 payload.target_version,
-                lease.staging_file,
+                staging_file,
                 max_file_size_mb=max_file_size_mb,
                 max_rows=max_rows,
                 max_columns=max_columns,
                 type_overrides=type_overrides,
             )
-
-            _check_budget(started_at, payload.execution_budget_seconds)
-            with ExclusiveFileLock(lease.promote_lock, timeout_ms=2000, busy_code="OPERATION_BUSY"):
-                if lease.revoked_marker.exists():
-                    raise LeaseLockError(
-                        "OPERATION_REVOKED",
-                        "Cleaning operation was revoked prior to promotion; staged file discarded.",
-                    )
-                try:
-                    os.link(lease.staging_file, lease.target_file)
-                except FileExistsError as exc:
-                    raise _error(
-                        "VERSION_CONFLICT",
-                        f"Target version file '{payload.target_stored_name}' already exists.",
-                        http_status=status.HTTP_409_CONFLICT,
-                    ) from exc
-                lease.staging_file.unlink(missing_ok=True)
-
-            target_size = lease.target_file.stat().st_size
-            after_col_map = {c.name: c for c in new_profile.columns}
-            column_changes: list[ColumnChangeSchema] = []
-            for col_name, (type_before, miss_before) in before_col_info.items():
-                after_col = after_col_map.get(col_name)
-                if after_col is None:
-                    column_changes.append(
-                        ColumnChangeSchema(
-                            name=col_name,
-                            status="dropped",
-                            typeBefore=type_before,
-                            typeAfter=None,
-                            missingBefore=miss_before,
-                            missingAfter=None,
-                        )
-                    )
-                else:
-                    col_status = "converted" if after_col.detectedType != type_before else "retained"
-                    column_changes.append(
-                        ColumnChangeSchema(
-                            name=col_name,
-                            status=col_status,
-                            typeBefore=type_before,
-                            typeAfter=after_col.detectedType,
-                            missingBefore=miss_before,
-                            missingAfter=after_col.missingCount,
-                        )
-                    )
-
-            missing_after = sum(c.missingCount for c in new_profile.columns)
-            return CleanResponseSchema(
-                datasetId=dataset_id,
-                sourceVersion=payload.source_version,
-                newVersion=payload.target_version,
-                storedName=payload.target_stored_name,
-                sizeBytes=target_size,
-                rowsBefore=rows_before,
-                rowsAfter=new_profile.rowCount,
-                columnsBefore=cols_before,
-                columnsAfter=new_profile.columnCount,
-                missingCellsBefore=missing_before,
-                missingCellsAfter=missing_after,
-                duplicateRowsBefore=duplicates_before,
-                duplicateRowsAfter=new_profile.duplicateCount,
-                operationLogs=operation_logs,
-                columnChanges=column_changes,
-                operationsApplied=[op.model_dump() for op in payload.operations],
-                profile=new_profile,
+            return (
+                staging_size,
+                new_profile,
+                before_col_info,
+                rows_before,
+                cols_before,
+                duplicates_before,
+                missing_before,
+                operation_logs,
             )
-        finally:
-            lease.staging_file.unlink(missing_ok=True)

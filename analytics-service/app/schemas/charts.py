@@ -18,6 +18,7 @@ class InternalChartRequest(BaseModel):
     aggregation: ChartAggregation = "count"
     bins: int = Field(default=12, ge=5, le=50)
     filters: list[FilterRuleSchema] = Field(default_factory=list, max_length=20)
+    source_url: str | None = Field(default=None, max_length=4096)
 
 
 class BoxSummarySchema(BaseModel):

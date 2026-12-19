@@ -7,6 +7,7 @@ class InternalDatasetRequest(BaseModel):
     user_id: int = Field(gt=0)
     dataset_version: int = Field(ge=0)
     stored_name: str | None = Field(default=None, max_length=64)
+    source_url: str | None = Field(default=None, max_length=4096)
 
 
 class InternalPreviewRequest(InternalDatasetRequest):

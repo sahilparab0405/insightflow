@@ -19,10 +19,12 @@ import com.insightflow.user.User;
 import com.insightflow.user.UserRepository;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -52,6 +54,8 @@ public class DatasetTransactionHelper {
             int targetVersion,
             String targetStoredName,
             List<Map<String, Object>> operations) {}
+
+    public record DeletedDatasetRefs(Set<String> versionStoredNames, List<Long> reportIds) {}
 
     public DatasetTransactionHelper(
             UserRepository userRepository,
@@ -417,13 +421,19 @@ public class DatasetTransactionHelper {
 
     @Transactional
     public List<Long> deleteDatasetRecord(UUID datasetId, Long userId) {
+        return deleteDatasetRecordWithVersions(datasetId, userId).reportIds();
+    }
+
+    @Transactional
+    public DeletedDatasetRefs deleteDatasetRecordWithVersions(UUID datasetId, Long userId) {
         Dataset dataset = datasetRepository
                 .findByIdAndUserIdForUpdate(datasetId, userId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "Dataset not found."));
+        Set<String> storedNames = new HashSet<>(datasetVersionRepository.findStoredNamesByDatasetId(datasetId));
         List<Long> reportIds = reportRepository.findIdsByDatasetId(datasetId);
         datasetRepository.delete(dataset);
         datasetRepository.flush();
-        return reportIds;
+        return new DeletedDatasetRefs(storedNames, reportIds);
     }
 
     static boolean isUniqueDatasetVersionViolation(Throwable ex) {

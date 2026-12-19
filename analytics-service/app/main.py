@@ -32,10 +32,35 @@ def verify_internal_key(
         )
 
 
+def validate_production_settings(settings: Settings) -> None:
+    """Fail fast in production if default secrets or missing storage host allowlist are detected."""
+    if settings.env != "production":
+        return
+    if (
+        not settings.internal_api_key
+        or settings.internal_api_key.startswith("change-me-local")
+        or len(settings.internal_api_key) < 32
+    ):
+        raise RuntimeError(
+            "INTERNAL_API_KEY must be a non-default secret of at least 32 characters in production."
+        )
+    if settings.storage_mode == "url" and not settings.allowed_signed_url_hosts:
+        raise RuntimeError(
+            "ALLOWED_SIGNED_URL_HOSTS must be configured when ENV=production and STORAGE_MODE=url."
+        )
+
+
 @asynccontextmanager
 async def _lifespan(_app: FastAPI):
     settings = get_settings()
-    logger.info("Analytics service initialized. Resolved storage root: %s", settings.storage_root)
+    validate_production_settings(settings)
+    if settings.storage_mode == "url":
+        logger.info(
+            "Analytics service initialized (storageMode=url, allowedHosts=%s).",
+            len(settings.allowed_signed_url_hosts),
+        )
+    else:
+        logger.info("Analytics service initialized. Resolved storage root: %s", settings.storage_root)
     yield
 
 

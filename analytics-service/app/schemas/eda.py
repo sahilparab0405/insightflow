@@ -11,6 +11,7 @@ class InternalEdaRequest(BaseModel):
     stored_name: str | None = Field(default=None, max_length=64)
     correlation_method: Literal["pearson", "spearman"] = "pearson"
     filters: list[FilterRuleSchema] = Field(default_factory=list, max_length=20)
+    source_url: str | None = Field(default=None, max_length=4096)
 
 
 class NumericColumnStatsSchema(BaseModel):

@@ -7,19 +7,21 @@ import com.insightflow.client.dto.InternalInsightsResponse;
 import com.insightflow.client.dto.InternalPreviewResponse;
 import com.insightflow.client.dto.InternalProfileResponse;
 import com.insightflow.common.ApiException;
+import com.insightflow.common.StorageGateway;
 import com.insightflow.common.StorageService;
 import com.insightflow.dataset.dto.ChartRequest;
 import com.insightflow.dataset.dto.FilterRuleDto;
 import com.insightflow.report.dto.CreateReportRequest;
 import com.insightflow.report.dto.SummaryExportRequest;
 import java.net.SocketTimeoutException;
-import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -37,11 +39,21 @@ public class AnalyticsClient {
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
     private final RestClient analyticsRestClient;
-    private final StorageService storageService;
+    private final StorageGateway storageGateway;
+    private final int timeoutSeconds;
 
-    public AnalyticsClient(RestClient analyticsRestClient, StorageService storageService) {
+    public AnalyticsClient(RestClient analyticsRestClient, StorageGateway storageGateway) {
+        this(analyticsRestClient, storageGateway, 30);
+    }
+
+    @Autowired
+    public AnalyticsClient(
+            RestClient analyticsRestClient,
+            StorageGateway storageGateway,
+            @Value("${insightflow.analytics.timeout-seconds:30}") int timeoutSeconds) {
         this.analyticsRestClient = analyticsRestClient;
-        this.storageService = storageService;
+        this.storageGateway = storageGateway;
+        this.timeoutSeconds = timeoutSeconds;
     }
 
     public Map<String, Object> checkHealth() {
@@ -82,14 +94,19 @@ public class AnalyticsClient {
     public InternalProfileResponse profileDataset(
             UUID datasetId, Long userId, int version, String storedName) {
         try {
+            Map<String, Object> body = new LinkedHashMap<>();
+            body.put("user_id", userId);
+            body.put("dataset_version", version);
+            body.put("stored_name", storedName);
+            String sourceUrl = storageGateway.createSignedVersionReadUrl(userId, datasetId, storedName);
+            if (sourceUrl != null) {
+                body.put("source_url", sourceUrl);
+            }
             return analyticsRestClient
                     .post()
                     .uri("/internal/v1/datasets/{id}/profile", datasetId)
                     .contentType(MediaType.APPLICATION_JSON)
-                    .body(Map.of(
-                            "user_id", userId,
-                            "dataset_version", version,
-                            "stored_name", storedName))
+                    .body(body)
                     .retrieve()
                     .body(InternalProfileResponse.class);
         } catch (ResourceAccessException ex) {
@@ -108,16 +125,21 @@ public class AnalyticsClient {
     public InternalPreviewResponse previewDataset(
             UUID datasetId, Long userId, int version, String storedName, int page, int size) {
         try {
+            Map<String, Object> body = new LinkedHashMap<>();
+            body.put("user_id", userId);
+            body.put("dataset_version", version);
+            body.put("stored_name", storedName);
+            body.put("page", page);
+            body.put("size", size);
+            String sourceUrl = storageGateway.createSignedVersionReadUrl(userId, datasetId, storedName);
+            if (sourceUrl != null) {
+                body.put("source_url", sourceUrl);
+            }
             return analyticsRestClient
                     .post()
                     .uri("/internal/v1/datasets/{id}/preview", datasetId)
                     .contentType(MediaType.APPLICATION_JSON)
-                    .body(Map.of(
-                            "user_id", userId,
-                            "dataset_version", version,
-                            "stored_name", storedName,
-                            "page", page,
-                            "size", size))
+                    .body(body)
                     .retrieve()
                     .body(InternalPreviewResponse.class);
         } catch (ResourceAccessException ex) {
@@ -147,6 +169,14 @@ public class AnalyticsClient {
             body.put("operation_id", operationId.toString());
             body.put("execution_budget_seconds", executionBudgetSeconds);
             body.put("operations", operations);
+            String sourceUrl = storageGateway.createSignedVersionReadUrl(userId, datasetId, sourceStoredName);
+            String targetUploadUrl = storageGateway.createSignedVersionWriteUrl(userId, datasetId, targetStoredName);
+            if (sourceUrl != null) {
+                body.put("source_url", sourceUrl);
+            }
+            if (targetUploadUrl != null) {
+                body.put("target_upload_url", targetUploadUrl);
+            }
 
             return analyticsRestClient
                     .post()
@@ -176,6 +206,10 @@ public class AnalyticsClient {
             body.put("stored_name", storedName);
             body.put("correlation_method", correlationMethod != null ? correlationMethod : "pearson");
             body.put("filters", filters != null ? filters : List.of());
+            String sourceUrl = storageGateway.createSignedVersionReadUrl(userId, datasetId, storedName);
+            if (sourceUrl != null) {
+                body.put("source_url", sourceUrl);
+            }
 
             return analyticsRestClient
                     .post()
@@ -206,6 +240,10 @@ public class AnalyticsClient {
             body.put("aggregation", request.aggregation() != null ? request.aggregation() : "count");
             body.put("bins", request.bins() != null ? request.bins() : 12);
             body.put("filters", request.filters() != null ? request.filters() : List.of());
+            String sourceUrl = storageGateway.createSignedVersionReadUrl(userId, datasetId, storedName);
+            if (sourceUrl != null) {
+                body.put("source_url", sourceUrl);
+            }
 
             return analyticsRestClient
                     .post()
@@ -229,6 +267,10 @@ public class AnalyticsClient {
             body.put("dataset_version", version);
             body.put("stored_name", storedName);
             body.put("filters", filters != null ? filters : List.of());
+            String sourceUrl = storageGateway.createSignedVersionReadUrl(userId, datasetId, storedName);
+            if (sourceUrl != null) {
+                body.put("source_url", sourceUrl);
+            }
 
             return analyticsRestClient
                     .post()
@@ -259,6 +301,10 @@ public class AnalyticsClient {
             body.put("dataset_name", datasetName);
             body.put("format", request.format());
             body.put("filters", request.filters() != null ? request.filters() : List.of());
+            String sourceUrl = storageGateway.createSignedVersionReadUrl(userId, datasetId, storedName);
+            if (sourceUrl != null) {
+                body.put("source_url", sourceUrl);
+            }
 
             return analyticsRestClient
                     .post()
@@ -313,6 +359,10 @@ public class AnalyticsClient {
                     : List.of();
             body.put("charts", charts);
             body.put("filters", (request != null && request.filters() != null) ? request.filters() : List.of());
+            String sourceUrl = storageGateway.createSignedVersionReadUrl(userId, datasetId, storedName);
+            if (sourceUrl != null) {
+                body.put("source_url", sourceUrl);
+            }
 
             return analyticsRestClient
                     .post()
@@ -336,15 +386,7 @@ public class AnalyticsClient {
         if (remoteRaw == null) {
             return;
         }
-        Path localRoot = storageService.getRootRealPath();
-        Path remoteRoot = Path.of(remoteRaw.toString()).toAbsolutePath().normalize();
-        if (!localRoot.equals(remoteRoot)) {
-            log.error("Storage root mismatch detected! Backend={}, Analytics={}", localRoot, remoteRoot);
-            throw new ApiException(
-                    HttpStatus.SERVICE_UNAVAILABLE,
-                    "STORAGE_ROOT_MISMATCH",
-                    "Backend and analytics services are configured with different STORAGE_ROOT directories.");
-        }
+        storageGateway.validateAnalyticsStorageRoot(remoteRaw.toString());
     }
 
     private ApiException mapResourceAccessException(ResourceAccessException ex) {
@@ -352,7 +394,7 @@ public class AnalyticsClient {
             return new ApiException(
                     HttpStatus.GATEWAY_TIMEOUT,
                     "ANALYTICS_TIMEOUT",
-                    "Analytics processing timed out after 30 seconds.");
+                    "Analytics processing timed out after " + timeoutSeconds + " seconds.");
         }
         return new ApiException(
                 HttpStatus.SERVICE_UNAVAILABLE,

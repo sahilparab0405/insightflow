@@ -3,7 +3,7 @@ package com.insightflow.report;
 import com.insightflow.analysis.Analysis;
 import com.insightflow.analysis.AnalysisRepository;
 import com.insightflow.common.ApiException;
-import com.insightflow.common.StorageService;
+import com.insightflow.common.StorageGateway;
 import com.insightflow.dataset.Dataset;
 import com.insightflow.dataset.DatasetRepository;
 import com.insightflow.dataset.DatasetStatus;
@@ -35,7 +35,7 @@ public class ReportTransactionHelper {
     private final DatasetVersionRepository datasetVersionRepository;
     private final AnalysisRepository analysisRepository;
     private final ReportRepository reportRepository;
-    private final StorageService storageService;
+    private final StorageGateway storageService;
     private final TransactionTemplate writeTxTemplate;
     private final TransactionTemplate reconcileTxTemplate;
 
@@ -44,7 +44,7 @@ public class ReportTransactionHelper {
             DatasetVersionRepository datasetVersionRepository,
             AnalysisRepository analysisRepository,
             ReportRepository reportRepository,
-            StorageService storageService,
+            StorageGateway storageService,
             PlatformTransactionManager transactionManager) {
         this.datasetRepository = datasetRepository;
         this.datasetVersionRepository = datasetVersionRepository;

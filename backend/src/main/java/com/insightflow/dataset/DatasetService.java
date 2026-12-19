@@ -14,6 +14,7 @@ import com.insightflow.client.dto.InternalInsightsResponse;
 import com.insightflow.client.dto.InternalPreviewResponse;
 import com.insightflow.client.dto.InternalProfileResponse;
 import com.insightflow.common.ApiException;
+import com.insightflow.common.StorageGateway;
 import com.insightflow.common.StorageRecoveryService;
 import com.insightflow.common.StorageService;
 import com.insightflow.dataset.dto.ChartRequest;
@@ -68,9 +69,10 @@ public class DatasetService {
     private final AnalysisRepository analysisRepository;
     private final InsightRepository insightRepository;
     private final DatasetTransactionHelper txHelper;
-    private final StorageService storageService;
+    private final StorageGateway storageService;
     private final StorageRecoveryService recoveryService;
     private final AnalyticsClient analyticsClient;
+    private final long maxFileSizeMb;
     private final long maxFileSizeBytes;
     private final ScheduledExecutorService cleanupExecutor = Executors.newSingleThreadScheduledExecutor(r -> {
         Thread t = new Thread(r, "insightflow-lease-reconciler");
@@ -85,7 +87,7 @@ public class DatasetService {
             AnalysisRepository analysisRepository,
             InsightRepository insightRepository,
             DatasetTransactionHelper txHelper,
-            StorageService storageService,
+            StorageGateway storageService,
             StorageRecoveryService recoveryService,
             AnalyticsClient analyticsClient,
             @Value("${insightflow.limits.max-file-size-mb:25}") long maxFileSizeMb) {
@@ -98,6 +100,7 @@ public class DatasetService {
         this.storageService = storageService;
         this.recoveryService = recoveryService;
         this.analyticsClient = analyticsClient;
+        this.maxFileSizeMb = maxFileSizeMb;
         this.maxFileSizeBytes = maxFileSizeMb * 1024L * 1024L;
     }
 
@@ -423,6 +426,44 @@ public class DatasetService {
     public void deleteDataset(UUID datasetId, Long userId) {
         requireRecoveryReady();
         txHelper.verifyNotProcessingAndLock(datasetId, userId);
+
+        if (storageService.isCloudStorage()) {
+            DatasetTransactionHelper.DeletedDatasetRefs refs = txHelper.deleteDatasetRecordWithVersions(datasetId, userId);
+            List<String> cleanupFailures = new ArrayList<>();
+            try {
+                storageService.deleteDatasetVersionFilesStrict(userId, datasetId, refs.versionStoredNames());
+            } catch (IOException ex) {
+                log.error(
+                        "Logical deletion succeeded for dataset {}, but cloud CSV cleanup failed: {}",
+                        datasetId,
+                        ex.getMessage());
+                cleanupFailures.add("dataset versions");
+            }
+            if (refs.reportIds() != null) {
+                for (Long reportId : refs.reportIds()) {
+                    try {
+                        storageService.deleteReportPdf(userId, reportId);
+                    } catch (IOException ex) {
+                        log.error(
+                                "Logical deletion succeeded for dataset {}, but cloud report PDF {} cleanup failed: {}",
+                                datasetId,
+                                reportId,
+                                ex.getMessage());
+                        cleanupFailures.add("report PDF " + reportId);
+                    }
+                }
+            }
+            if (!cleanupFailures.isEmpty()) {
+                throw new ApiException(
+                        HttpStatus.INTERNAL_SERVER_ERROR,
+                        "STORAGE_CLEANUP_FAILED",
+                        "Dataset record was deleted, but cloud storage cleanup failed ("
+                                + String.join(", ", cleanupFailures)
+                                + ").");
+            }
+            return;
+        }
+
         if (storageService.hasActiveOperationLock(userId, datasetId)) {
             throw new ApiException(
                     HttpStatus.CONFLICT,
@@ -661,7 +702,7 @@ public class DatasetService {
             throw new ApiException(
                     HttpStatus.CONTENT_TOO_LARGE,
                     "FILE_TOO_LARGE",
-                    "Uploaded file exceeds the 25 MB limit.");
+                    "Uploaded file exceeds the " + maxFileSizeMb + " MB limit.");
         }
     }
 

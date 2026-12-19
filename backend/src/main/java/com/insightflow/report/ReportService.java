@@ -6,7 +6,7 @@ import com.insightflow.analysis.AnalysisStatus;
 import com.insightflow.analysis.AnalysisType;
 import com.insightflow.client.AnalyticsClient;
 import com.insightflow.common.ApiException;
-import com.insightflow.common.StorageService;
+import com.insightflow.common.StorageGateway;
 import com.insightflow.dataset.Dataset;
 import com.insightflow.dataset.DatasetService;
 import com.insightflow.dataset.DatasetVersion;
@@ -14,10 +14,7 @@ import com.insightflow.dataset.dto.FilterRuleDto;
 import com.insightflow.report.dto.CreateReportRequest;
 import com.insightflow.report.dto.ReportSummaryResponse;
 import com.insightflow.report.dto.SummaryExportRequest;
-import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -48,7 +45,7 @@ public class ReportService {
     private final ReportRepository reportRepository;
     private final ReportTransactionHelper reportTxHelper;
     private final AnalyticsClient analyticsClient;
-    private final StorageService storageService;
+    private final StorageGateway storageService;
     private final long maxFileSizeBytes;
 
     public record ExportedSummaryPayload(byte[] bytes, MediaType mediaType, String safeDownloadFilename) {}
@@ -61,7 +58,7 @@ public class ReportService {
             ReportRepository reportRepository,
             ReportTransactionHelper reportTxHelper,
             AnalyticsClient analyticsClient,
-            StorageService storageService,
+            StorageGateway storageService,
             @Value("${insightflow.upload.max-file-size-bytes:26214400}") long maxFileSizeBytes) {
         this.datasetService = datasetService;
         this.analysisRepository = analysisRepository;
@@ -130,10 +127,11 @@ public class ReportService {
                     "Analytics service returned an empty export payload.");
         }
         if (bytes.length > maxFileSizeBytes) {
+            long limitMb = Math.max(1L, maxFileSizeBytes / (1024L * 1024L));
             throw new ApiException(
                     HttpStatus.CONTENT_TOO_LARGE,
                     "EXPORT_TOO_LARGE",
-                    "Generated summary export exceeds the 25 MB size limit.");
+                    "Generated summary export exceeds the " + limitMb + " MB size limit.");
         }
 
         String ext = "json".equalsIgnoreCase(request.format()) ? "json" : "csv";
@@ -172,55 +170,11 @@ public class ReportService {
                 .findByIdAndUserId(reportId, userId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "Report not found."));
 
-        Path filePath;
-        try {
-            filePath = storageService.resolveReportFilePath(userId, report.getId());
-        } catch (IOException ex) {
-            log.error(
-                    "Failed to resolve PDF storage path for reportId={} userId={} datasetId={} version={}: {}",
-                    report.getId(),
-                    userId,
-                    report.getDataset().getId(),
-                    report.getDatasetVersion(),
-                    ex.getMessage());
-            throw new ApiException(
-                    HttpStatus.INTERNAL_SERVER_ERROR,
-                    "REPORT_FILE_MISSING",
-                    "Report PDF file could not be accessed in storage.");
-        }
-
-        if (!Files.isRegularFile(filePath)) {
-            log.error(
-                    "Report PDF unexpectedly missing on disk: reportId={} userId={} datasetId={} datasetVersion={}",
-                    report.getId(),
-                    userId,
-                    report.getDataset().getId(),
-                    report.getDatasetVersion());
-            throw new ApiException(
-                    HttpStatus.INTERNAL_SERVER_ERROR,
-                    "REPORT_FILE_MISSING",
-                    "Report PDF file is unexpectedly missing from storage.");
-        }
-
-        try {
-            byte[] pdfBytes = Files.readAllBytes(filePath);
-            String downloadName = sanitizeAttachmentFilename(
-                    report.getFileName(),
-                    "insightflow-report-v" + report.getDatasetVersion() + ".pdf");
-            return new DownloadedReportPayload(pdfBytes, downloadName);
-        } catch (IOException ex) {
-            log.error(
-                    "Failed to read report PDF bytes for reportId={} userId={} datasetId={} version={}: {}",
-                    report.getId(),
-                    userId,
-                    report.getDataset().getId(),
-                    report.getDatasetVersion(),
-                    ex.getMessage());
-            throw new ApiException(
-                    HttpStatus.INTERNAL_SERVER_ERROR,
-                    "REPORT_FILE_MISSING",
-                    "Failed to read report PDF file from storage.");
-        }
+        byte[] pdfBytes = storageService.readReportPdf(userId, report.getId());
+        String downloadName = sanitizeAttachmentFilename(
+                report.getFileName(),
+                "insightflow-report-v" + report.getDatasetVersion() + ".pdf");
+        return new DownloadedReportPayload(pdfBytes, downloadName);
     }
 
     private Long findMatchingCompletedInsightsAnalysisId(
@@ -276,10 +230,11 @@ public class ReportService {
                     "Analytics service returned an invalid PDF report payload.");
         }
         if (pdfBytes.length > maxFileSizeBytes) {
+            long limitMb = Math.max(1L, maxFileSizeBytes / (1024L * 1024L));
             throw new ApiException(
                     HttpStatus.CONTENT_TOO_LARGE,
                     "REPORT_TOO_LARGE",
-                    "Generated PDF report exceeds the 25 MB limit.");
+                    "Generated PDF report exceeds the " + limitMb + " MB limit.");
         }
         for (int i = 0; i < PDF_MAGIC.length; i++) {
             if (pdfBytes[i] != PDF_MAGIC[i]) {

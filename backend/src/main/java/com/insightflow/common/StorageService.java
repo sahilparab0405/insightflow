@@ -25,12 +25,14 @@ import java.util.stream.Stream;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
 @Service
-public class StorageService {
+@ConditionalOnProperty(name = "insightflow.storage.mode", havingValue = "local", matchIfMissing = true)
+public class StorageService implements StorageGateway {
 
     private static final Logger log = LoggerFactory.getLogger(StorageService.class);
     public static final Pattern STORED_VERSION_NAME_PATTERN = Pattern.compile("^v(0|[1-9]\\d*)\\.csv$");
@@ -74,6 +76,71 @@ public class StorageService {
             log.info("Resolved storage root: {}", this.rootRealPath);
         } catch (IOException ex) {
             throw new IllegalStateException("Failed to initialize storage root: " + candidate, ex);
+        }
+    }
+
+    @Override
+    public boolean isCloudStorage() {
+        return false;
+    }
+
+    @Override
+    public void validateAnalyticsStorageRoot(String remoteStorageRoot) {
+        if (remoteStorageRoot == null) {
+            return;
+        }
+        Path remoteRoot = Path.of(remoteStorageRoot).toAbsolutePath().normalize();
+        if (!this.rootRealPath.equals(remoteRoot)) {
+            log.error("Storage root mismatch detected! Backend={}, Analytics={}", this.rootRealPath, remoteRoot);
+            throw new ApiException(
+                    HttpStatus.SERVICE_UNAVAILABLE,
+                    "STORAGE_ROOT_MISMATCH",
+                    "Backend and analytics services are configured with different STORAGE_ROOT directories.");
+        }
+    }
+
+    @Override
+    public String createSignedVersionReadUrl(Long userId, UUID datasetId, String storedName) {
+        return null;
+    }
+
+    @Override
+    public String createSignedVersionWriteUrl(Long userId, UUID datasetId, String storedName) {
+        return null;
+    }
+
+    @Override
+    public void deleteDatasetVersionFilesStrict(Long userId, UUID datasetId, Set<String> storedNames) {
+        // Local mode handles dataset directory cleanup via quarantineUploadDirectory + purgeQuarantinedDirectory.
+    }
+
+    @Override
+    public byte[] readReportPdf(Long userId, Long reportId) {
+        Path filePath;
+        try {
+            filePath = resolveReportFilePath(userId, reportId);
+        } catch (IOException ex) {
+            log.error("Failed to resolve PDF storage path for reportId={} userId={}: {}", reportId, userId, ex.getMessage());
+            throw new ApiException(
+                    HttpStatus.INTERNAL_SERVER_ERROR,
+                    "REPORT_FILE_MISSING",
+                    "Report PDF file could not be accessed in storage.");
+        }
+        if (!Files.isRegularFile(filePath)) {
+            log.error("Report PDF unexpectedly missing on disk: reportId={} userId={}", reportId, userId);
+            throw new ApiException(
+                    HttpStatus.INTERNAL_SERVER_ERROR,
+                    "REPORT_FILE_MISSING",
+                    "Report PDF file is unexpectedly missing from storage.");
+        }
+        try {
+            return Files.readAllBytes(filePath);
+        } catch (IOException ex) {
+            log.error("Failed to read report PDF bytes for reportId={} userId={}: {}", reportId, userId, ex.getMessage());
+            throw new ApiException(
+                    HttpStatus.INTERNAL_SERVER_ERROR,
+                    "REPORT_FILE_MISSING",
+                    "Failed to read report PDF file from storage.");
         }
     }
 

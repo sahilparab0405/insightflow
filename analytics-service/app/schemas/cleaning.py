@@ -69,6 +69,8 @@ class InternalCleanRequest(BaseModel):
     operation_id: str = Field(min_length=32, max_length=64)
     execution_budget_seconds: int = Field(default=27, ge=1, le=300)
     operations: list[CleaningOperationSchema] = Field(min_length=1, max_length=25)
+    source_url: str | None = Field(default=None, max_length=4096)
+    target_upload_url: str | None = Field(default=None, max_length=4096)
 
 
 class OperationLogSchema(BaseModel):

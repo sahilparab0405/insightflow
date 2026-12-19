@@ -39,17 +39,35 @@ def _resolve_storage_root() -> Path:
     return resolved
 
 
+def _parse_storage_mode() -> str:
+    mode = os.getenv("STORAGE_MODE", "local").strip().lower()
+    if mode not in ("local", "url"):
+        raise RuntimeError(f"Unsupported STORAGE_MODE '{mode}'; expected 'local' or 'url'.")
+    return mode
+
+
+def _parse_allowed_hosts() -> tuple[str, ...]:
+    raw = os.getenv("ALLOWED_SIGNED_URL_HOSTS", "").strip()
+    if not raw:
+        return ()
+    return tuple(h.strip().lower() for h in raw.split(",") if h.strip())
+
+
 @dataclass(frozen=True)
 class Settings:
     """Runtime settings loaded from environment variables."""
 
     app_name: str = "InsightFlow Analytics Service"
     app_version: str = "0.1.0"
+    env: str = "development"
     instance_id: str = ANALYTICS_INSTANCE_ID
     host: str = "127.0.0.1"
     port: int = 8001
     internal_api_key: str = "change-me-local-internal-key-min-32-chars"
-    storage_root: Path = _REPO_ROOT / "storage"
+    storage_mode: str = "local"
+    storage_root: Path | None = _REPO_ROOT / "storage"
+    allowed_signed_url_hosts: tuple[str, ...] = ()
+    allow_insecure_local_urls: bool = False
     max_file_size_mb: int = 25
     max_rows: int = 100000
     max_columns: int = 100
@@ -64,14 +82,21 @@ class Settings:
 
 
 def get_settings() -> Settings:
+    storage_mode = _parse_storage_mode()
+    storage_root = _resolve_storage_root() if storage_mode == "local" else None
+    allow_insecure = os.getenv("ALLOW_INSECURE_LOCAL_URLS", "false").strip().lower() in ("1", "true", "yes")
     return Settings(
+        env=os.getenv("ENV", "development").strip().lower(),
         instance_id=ANALYTICS_INSTANCE_ID,
-        host=os.getenv("ANALYTICS_HOST", "127.0.0.1"),
-        port=int(os.getenv("ANALYTICS_PORT", "8001")),
+        host=os.getenv("ANALYTICS_HOST", "0.0.0.0" if os.getenv("PORT") else "127.0.0.1"),
+        port=int(os.getenv("PORT", os.getenv("ANALYTICS_PORT", "8001"))),
         internal_api_key=os.getenv(
             "INTERNAL_API_KEY", "change-me-local-internal-key-min-32-chars"
         ),
-        storage_root=_resolve_storage_root(),
+        storage_mode=storage_mode,
+        storage_root=storage_root,
+        allowed_signed_url_hosts=_parse_allowed_hosts(),
+        allow_insecure_local_urls=allow_insecure,
         max_file_size_mb=int(os.getenv("MAX_FILE_SIZE_MB", "25")),
         max_rows=int(os.getenv("MAX_ROWS", "100000")),
         max_columns=int(os.getenv("MAX_COLUMNS", "100")),

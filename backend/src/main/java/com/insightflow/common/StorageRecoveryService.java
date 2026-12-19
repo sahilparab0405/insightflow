@@ -44,7 +44,7 @@ public class StorageRecoveryService implements SmartInitializingSingleton {
     private final DatasetRepository datasetRepository;
     private final DatasetVersionRepository datasetVersionRepository;
     private final ReportRepository reportRepository;
-    private final StorageService storageService;
+    private final StorageGateway storageService;
     private final TransactionTemplate txTemplate;
     private final ObjectProvider<AnalyticsClient> analyticsClientProvider;
 
@@ -52,7 +52,7 @@ public class StorageRecoveryService implements SmartInitializingSingleton {
             DatasetRepository datasetRepository,
             DatasetVersionRepository datasetVersionRepository,
             ReportRepository reportRepository,
-            StorageService storageService,
+            StorageGateway storageService,
             TransactionTemplate txTemplate,
             ObjectProvider<AnalyticsClient> analyticsClientProvider) {
         this.datasetRepository = datasetRepository;
@@ -92,6 +92,13 @@ public class StorageRecoveryService implements SmartInitializingSingleton {
             Instant staleCutoff, String currentPythonInstanceId, Duration tombstoneRetention) {
         recoveryComplete.set(false);
         try {
+            if (storageService.isCloudStorage()) {
+                cleanupStaleProcessingDatasetsCloud(staleCutoff);
+                cleanupStaleProcessingVersionsCloud(staleCutoff);
+                recoveryComplete.set(true);
+                log.info("Cloud storage startup recovery completed cleanly.");
+                return;
+            }
             cleanupStaleProcessingDatasets(staleCutoff);
             cleanupStaleProcessingVersions(staleCutoff, currentPythonInstanceId);
             cleanupOrphanedUploadDirectories();
@@ -118,6 +125,52 @@ public class StorageRecoveryService implements SmartInitializingSingleton {
         } catch (Exception ex) {
             // Analytics service may start after backend; startup recovery stays safe without it
             return null;
+        }
+    }
+
+    private void cleanupStaleProcessingDatasetsCloud(Instant cutoff) {
+        List<Dataset> stale = datasetRepository.findByStatusAndCreatedAtBeforeWithUser(
+                DatasetStatus.PROCESSING, cutoff);
+        for (Dataset dataset : stale) {
+            UUID datasetId = dataset.getId();
+            Long userId = dataset.getUser().getId();
+            storageService.deleteUploadDirectoryQuietly(userId, datasetId);
+            txTemplate.executeWithoutResult(status -> datasetRepository.deleteById(datasetId));
+            log.warn("Cleaned up stale cloud PROCESSING dataset {} from previous instance.", datasetId);
+        }
+    }
+
+    private void cleanupStaleProcessingVersionsCloud(Instant cutoff) {
+        List<DatasetVersion> staleVersions = datasetVersionRepository.findByStatusAndCreatedAtBeforeWithDatasetAndUser(
+                DatasetStatus.PROCESSING, cutoff);
+        for (DatasetVersion stale : staleVersions) {
+            if (stale.getVersionNumber() == 0) {
+                continue;
+            }
+            UUID datasetId = stale.getDataset().getId();
+            Long userId = stale.getDataset().getUser().getId();
+            int versionNum = stale.getVersionNumber();
+            String storedName = stale.getStoredName();
+
+            Set<String> readyStoredNames = datasetVersionRepository
+                    .findByDatasetIdAndStatusOrderByVersionNumberAsc(datasetId, DatasetStatus.READY)
+                    .stream()
+                    .map(DatasetVersion::getStoredName)
+                    .collect(Collectors.toSet());
+
+            txTemplate.executeWithoutResult(txStatus ->
+                    datasetVersionRepository.findByDatasetIdAndVersionNumber(datasetId, versionNum)
+                            .ifPresent(dv -> {
+                                if (dv.getStatus() == DatasetStatus.PROCESSING) {
+                                    dv.setStatus(DatasetStatus.FAILED);
+                                    datasetVersionRepository.save(dv);
+                                }
+                            }));
+
+            if (storedName != null && !readyStoredNames.contains(storedName)) {
+                storageService.deleteVersionFileQuietly(userId, datasetId, storedName);
+            }
+            log.warn("Marked stale cloud PROCESSING version v{} of dataset {} FAILED.", versionNum, datasetId);
         }
     }
 

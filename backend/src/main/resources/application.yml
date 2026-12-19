@@ -1,9 +1,16 @@
 server:
-  port: ${BACKEND_PORT:8080}
+  port: ${PORT:${BACKEND_PORT:8080}}
+  address: ${SERVER_ADDRESS:0.0.0.0}
+  tomcat:
+    threads:
+      max: ${TOMCAT_MAX_THREADS:20}
+      min-spare: ${TOMCAT_MIN_SPARE_THREADS:2}
 
 spring:
   application:
     name: insightflow-backend
+  jmx:
+    enabled: ${SPRING_JMX_ENABLED:false}
   # Expected working directory for backend commands is insightflow/backend/ (where ../.env resolves
   # to project-root/.env). file:.env also supports launching from the project root.
   config:
@@ -12,20 +19,30 @@ spring:
     active: ${SPRING_PROFILES_ACTIVE:local-h2}
   servlet:
     multipart:
-      max-file-size: 26MB
-      max-request-size: 27MB
+      max-file-size: ${MULTIPART_MAX_FILE_SIZE:26MB}
+      max-request-size: ${MULTIPART_MAX_REQUEST_SIZE:27MB}
   flyway:
     enabled: true
     clean-disabled: true
-    locations: classpath:db/migration
+    locations: classpath:db/migration/mysql
   jpa:
     open-in-view: false
     hibernate:
       ddl-auto: validate
 
 insightflow:
+  limits:
+    max-file-size-mb: ${MAX_FILE_SIZE_MB:25}
+  upload:
+    max-file-size-bytes: ${MAX_FILE_SIZE_BYTES:26214400}
   storage:
+    mode: ${STORAGE_MODE:local}
     root: ${STORAGE_ROOT:}
+    supabase:
+      url: ${SUPABASE_URL:}
+      service-role-key: ${SUPABASE_SERVICE_ROLE_KEY:}
+      bucket: ${SUPABASE_STORAGE_BUCKET:insightflow-storage}
+      signed-url-ttl-seconds: ${SUPABASE_SIGNED_URL_TTL_SECONDS:120}
   analytics:
     base-url: ${ANALYTICS_BASE_URL:http://127.0.0.1:8001}
     internal-key: ${INTERNAL_API_KEY:change-me-local-internal-key-min-32-chars}
@@ -35,6 +52,14 @@ insightflow:
   jwt:
     secret: ${JWT_SECRET:change-me-local-jwt-secret-key-at-least-64-characters-long-for-hs256}
     expiration-ms: ${JWT_EXPIRATION_MS:86400000}
+  security:
+    require-production-secrets: ${REQUIRE_PRODUCTION_SECRETS:false}
+
+springdoc:
+  api-docs:
+    enabled: ${SPRINGDOC_ENABLED:true}
+  swagger-ui:
+    enabled: ${SPRINGDOC_ENABLED:true}
 
 ---
 spring:
@@ -46,6 +71,8 @@ spring:
     driver-class-name: org.h2.Driver
     username: sa
     password:
+  flyway:
+    locations: classpath:db/migration/mysql
 
 ---
 spring:
@@ -58,5 +85,27 @@ spring:
     username: ${MYSQL_USER:insightflow_app}
     password: ${MYSQL_PASSWORD:}
   flyway:
+    locations: classpath:db/migration/mysql
     user: ${FLYWAY_DB_USER:${MYSQL_USER:insightflow_migrator}}
     password: ${FLYWAY_DB_PASSWORD:${MYSQL_PASSWORD:}}
+
+---
+spring:
+  config:
+    activate:
+      on-profile: supabase
+  datasource:
+    url: jdbc:postgresql://${SUPABASE_DB_HOST:localhost}:${SUPABASE_DB_PORT:5432}/${SUPABASE_DB_NAME:postgres}?sslmode=${SUPABASE_DB_SSLMODE:require}
+    driver-class-name: org.postgresql.Driver
+    username: ${SUPABASE_DB_USER:}
+    password: ${SUPABASE_DB_PASSWORD:}
+    hikari:
+      maximum-pool-size: ${DB_POOL_MAX_SIZE:5}
+      minimum-idle: ${DB_POOL_MIN_IDLE:1}
+      connection-timeout: 20000
+      idle-timeout: 300000
+      max-lifetime: 900000
+  flyway:
+    locations: classpath:db/migration/postgresql
+    user: ${SUPABASE_FLYWAY_USER:${SUPABASE_DB_USER:}}
+    password: ${SUPABASE_FLYWAY_PASSWORD:${SUPABASE_DB_PASSWORD:}}

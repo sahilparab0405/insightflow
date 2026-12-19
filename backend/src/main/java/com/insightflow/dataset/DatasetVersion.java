@@ -54,7 +54,7 @@ public class DatasetVersion {
     private Integer columnCount;
 
     @JdbcTypeCode(SqlTypes.JSON)
-    @Column(name = "operations_json", columnDefinition = "json")
+    @Column(name = "operations_json")
     private List<Map<String, Object>> operationsJson;
 
     @Column(name = "created_at", nullable = false, updatable = false)

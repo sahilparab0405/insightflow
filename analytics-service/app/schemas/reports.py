@@ -21,6 +21,7 @@ class InternalExportSummaryRequest(BaseModel):
     dataset_name: str = Field(default="dataset", min_length=1, max_length=255)
     format: Literal["csv", "json"]
     filters: list[FilterRuleSchema] = Field(default_factory=list, max_length=20)
+    source_url: str | None = Field(default=None, max_length=4096)
 
 
 class InternalReportRequest(BaseModel):
@@ -33,3 +34,4 @@ class InternalReportRequest(BaseModel):
     include_insights: bool = True
     charts: list[ReportChartSpecSchema] = Field(default_factory=list, max_length=4)
     filters: list[FilterRuleSchema] = Field(default_factory=list, max_length=20)
+    source_url: str | None = Field(default=None, max_length=4096)
