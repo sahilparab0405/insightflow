@@ -1,5 +1,7 @@
 # InsightFlow — Production Readiness Audit (Vercel + Render + Supabase Architecture)
 
+> **Historical Pre-Migration Snapshot:** This readiness audit captured the pre-migration Phase 10 baseline prior to implementing Phases M1–M3 and deploying to Vercel, Render (Singapore), and Supabase (Tokyo). For the current deployed configuration and test status, see [live-deployment-status.md](live-deployment-status.md).
+
 **Audit Scope:** Inspection-only audit for the finalized zero-cost (`₹0`) deployment stack:
 - **Frontend:** Vercel Hobby (Free)
 - **Main Backend:** Render Free (Java Spring Boot 4.1.3)

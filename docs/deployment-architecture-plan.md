@@ -1,5 +1,7 @@
 # InsightFlow — Migration & Deployment Architecture Plan
 
+> **Current Status Note:** This architecture plan has been implemented and deployed on Vercel Hobby (`insightflow`), Render Free Singapore (`insightflow-backend` & Python analytics service `insightflow`), and Supabase Free Tokyo (PostgreSQL + private bucket `insightflow-storage`). Refer to [live-deployment-status.md](live-deployment-status.md) for live URLs and ongoing production E2E verification status.
+
 **Chosen Stack (`₹0`, No Credit Card Required):**
 - **Frontend:** Vercel Hobby (`React 18.3.1 + Vite 7`)
 - **Main Backend:** Render Free Web Service (`Java 21 target / Spring Boot 4.1.3`)

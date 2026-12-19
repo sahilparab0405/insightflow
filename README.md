@@ -4,6 +4,19 @@ InsightFlow is a full-stack CSV analytics platform where authenticated users upl
 
 ---
 
+## Live Demo
+
+**Live Website:** https://insightflow-nf0cxjiwd-sahilparab0405s-projects.vercel.app
+
+### Try the Deployed Application
+1. Open the live URL above and click **Register** to create a demo account (no email confirmation needed), then **Log in**.
+2. Upload a small CSV dataset (for example, download [sample-datasets/sample-sales.csv](sample-datasets/sample-sales.csv) or use your own CSV within the free-tier `5 MB` / `10,000`-row cloud cap).
+3. Explore **Profile & Preview**, create a cleaned version (`v1+`), build interactive **EDA & Charts**, generate **Insights**, and export **CSV / JSON** summaries or **PDF** reports.
+
+> **Free-Tier Cold Start & Testing Status:** Both backend services run on Render's Free tier and spin down after 15 minutes of inactivity, so the first request after idle sleep may take ~30–60 seconds while the backend and analytics containers wake up (the login/register page warms `/api/v1/health` automatically). Initial live checks verified deployment across Vercel, Render, and Supabase plus categorical `Bar`, `Pie`, and `Donut` chart builder flows; full production end-to-end QA (including numeric chart verification) is tracked in [docs/live-deployment-status.md](docs/live-deployment-status.md).
+
+---
+
 ## Implemented Features
 
 - **Authentication & Per-User Ownership Isolation:** JWT authentication, BCrypt password hashing, CORS allow-list enforcement, and strict resource isolation (`404 Not Found` on foreign or non-existent dataset, analysis, and report IDs).
@@ -18,11 +31,25 @@ InsightFlow is a full-stack CSV analytics platform where authenticated users upl
 
 ## Architecture
 
+### Cloud Deployment Architecture (Live)
+
+InsightFlow is deployed across free-tier managed cloud infrastructure with strict service boundaries:
+
+- **Frontend — Vercel Hobby (`insightflow`, root `frontend/`):** React + Vite SPA deployed from `main`, configured with `VITE_API_BASE_URL` pointing to `https://insightflow-backend-k095.onrender.com` and `frontend/vercel.json` SPA routing.
+- **Main Backend — Render Free, Singapore (`insightflow-backend`, Docker):** Java / Spring Boot API at `https://insightflow-backend-k095.onrender.com`. Handles JWT auth, `CORS_ALLOWED_ORIGINS` enforcement for the Vercel frontend, ownership checks, Flyway migrations, and orchestration.
+- **Analytics Service — Render Free, Singapore (`insightflow`, Docker):** Python / FastAPI microservice at `https://insightflow-3wo6.onrender.com`. The browser does not communicate with Python directly; backend-to-Python requests from `insightflow-backend` (`ANALYTICS_BASE_URL`) are authenticated using `INTERNAL_API_KEY` through the `X-Internal-Key` header.
+- **Database — Supabase Free, Tokyo (PostgreSQL):** Connected from `insightflow-backend` via the Supabase Session Pooler (`SPRING_PROFILES_ACTIVE=supabase`) with credentials managed in Render environment variables.
+- **File Storage — Supabase Storage (Private Bucket `insightflow-storage`):** Backend-controlled access (`STORAGE_MODE=supabase` on Spring Boot, `STORAGE_MODE=url` on Python). `SUPABASE_SERVICE_ROLE_KEY` remains exclusively on `insightflow-backend`, which mints short-lived signed URLs for Python processing.
+
+Production secrets (`JWT_SECRET`, `INTERNAL_API_KEY`, database credentials, `SUPABASE_SERVICE_ROLE_KEY`) and cloud caps (`MAX_FILE_SIZE_MB`, `MAX_ROWS`) are stored only in Render and Vercel environment settings — never in GitHub or `.env.example`. See [docs/live-deployment-status.md](docs/live-deployment-status.md) for the full configuration and verification matrix.
+
+### Local Development Architecture
+
 ```mermaid
 flowchart LR
     UI["React 18 + Vite UI (:5173)\nTailwind CSS · Recharts 3"]
     API["Spring Boot 4.1.3 API (:8080)\nJWT · CORS · Ownership · Flyway"]
-    DB["MySQL 8.4 (:3306)\n(or H2 local-h2 for smoke tests)"]
+    DB["MySQL 8.4 (:3306)\n(or H2 local-h2 for offline tests)"]
     Py["Python FastAPI Analytics (:8001)\n127.0.0.1 only · X-Internal-Key\nPandas · NumPy · Matplotlib · ReportLab"]
     Disk["Shared STORAGE_ROOT\nuploads/{userId}/{datasetId}/vN.csv\nreports/{userId}/{reportId}.pdf"]
 
@@ -37,14 +64,14 @@ See [docs/architecture.md](docs/architecture.md) for the service responsibility 
 
 ---
 
-## Tech Stack (Verified Local Versions)
+## Tech Stack
 
 | Layer | Technology & Versions |
 |---|---|
 | **Frontend** | React `18.3.1`, Vite `7.x`, React Router `7`, Tailwind CSS `3.4.17`, Axios, Recharts `3`, Vitest `5.1.2`, ESLint `9` |
-| **Backend API** | Java (Maven compilation target `21`, runtime verified on JDK `26.0.2`), Spring Boot `4.1.3`, Spring Security + JJWT `0.13.0`, Flyway (`flyway-mysql`), Springdoc OpenAPI `3.3.0`, Maven Wrapper |
-| **Analytics Service** | Python `3.12`, FastAPI `0.168.1`, Uvicorn `0.57.0`, Pydantic `2.14.4`, Pandas `3.1.2`, NumPy `2.5.5`, Matplotlib `3.11.2`, ReportLab `5.1.3`, Pytest `9.2.0` |
-| **Database** | MySQL `8.4.9` LTS (primary persistent database); H2 `MODE=MySQL` (built-in offline test & smoke profile) |
+| **Backend API** | Java (Maven compilation target `21`, runtime verified on JDK `26.0.2`), Spring Boot `4.1.3`, Spring Security + JJWT `0.13.0`, Flyway (`flyway-mysql`, `flyway-database-postgresql`), Springdoc OpenAPI `3.3.0`, Maven Wrapper |
+| **Analytics Service** | Python `3.12`, FastAPI `0.168.1`, Uvicorn `0.57.0`, Pydantic `2.14.4`, Pandas `3.1.2`, NumPy `2.5.5`, Matplotlib `3.11.2`, ReportLab `5.1.3`, `httpx 0.29.0`, Pytest `9.2.0` |
+| **Database & Storage** | Supabase PostgreSQL + Private Storage (`supabase` cloud profile); MySQL `8.4.9` LTS + local `STORAGE_ROOT` (`mysql` local profile); H2 `MODE=MySQL` (`local-h2` test/smoke profile) |
 
 ---
 
@@ -141,12 +168,19 @@ Open `http://localhost:5173`, register an account, and upload [sample-datasets/s
 
 ## Testing & Performance Verification
 
-| Layer | Command | Last Verified Result |
+### Verified Automated & Integration Tests
+
+| Layer | Command | Latest Verified Result |
 |---|---|---|
-| **Python Analytics & 10k Benchmarks** | `cd analytics-service; .\.venv\Scripts\python.exe -m pytest -v -s` | **41 passed, 0 failed** (`7.04s`; 1 Starlette deprecation warning) |
-| **Spring Boot H2 Suite** | `cd backend; .\mvnw.cmd test` | **46 passed, 0 failed, 0 errors, 0 skipped** (`36.138s`) |
-| **Live MySQL 8.4 Integration** | `cd backend; .\mvnw.cmd test -Dtest=LiveMySqlIT` | **1 passed, 0 failed, 0 errors, 0 skipped** (`18.952s`; requires running local MySQL & `.env`) |
-| **Frontend Vitest + Lint + Build** | `cd frontend; npm test -- --run; npm run lint; npm run build` | **36 passed** (`7.84s`), **0 lint errors/warnings**, Vite build succeeded (`6.62s`) |
+| **Python Analytics & Benchmarks** | `cd analytics-service; .\.venv\Scripts\python.exe -m pytest` | **44 passed, 0 failed** (`13.10s`; includes `STORAGE_MODE=url` & redirect-blocking tests) |
+| **Spring Boot H2 Suite** | `cd backend; .\mvnw.cmd test` | **58 passed, 0 failed, 0 skipped** (`46.312s`; includes cloud storage MockMvc & secret validator tests) |
+| **Live Supabase PostgreSQL Integration** | `cd backend; $env:SPRING_PROFILES_ACTIVE="supabase"; .\mvnw.cmd test -Dtest=LiveSupabaseIT` | **1 passed, 0 failed, 0 skipped** (`65.05s`; PostgreSQL `17.12` Session Pooler) |
+| **Frontend Vitest + Lint + Build** | `cd frontend; npm test; npm run lint; npm run build` | **38 passed** (10 files), **0 lint errors**, Vite production build succeeded (`6.28s`) |
+| **Live MySQL 8.4 Integration** | `cd backend; .\mvnw.cmd test -Dtest=LiveMySqlIT` | **1 passed** in Phase 10 pre-cloud verification *(not re-run after M1–M3 cloud changes while local `MySQL84` remained stopped)* |
+
+**Live Deployment Verification Summary:**
+- Render (`insightflow` Python analytics + `insightflow-backend` Spring Boot) and Vercel (`insightflow`) deployed cleanly and CORS redeploy succeeded.
+- Interactive Chart Builder verified live for categorical `Bar Chart + Category + Count`, `Pie Chart + Category + Count`, and `Donut Chart + Category + Count`; numeric chart types and full production E2E flows remain pending verification in [docs/live-deployment-status.md](docs/live-deployment-status.md).
 
 **10,000-Row Warm Analytics Benchmarks (`test_performance_benchmarks.py`):**
 - Profile: `0.152s` (`< 3.0s` target)
@@ -200,7 +234,8 @@ Captured locally using a fresh demo account and [sample-datasets/sample-sales.cs
 
 ## Documentation & Phase Walkthroughs
 
-- [Architecture Guide](docs/architecture.md) · [Architecture Decisions](docs/DECISIONS.md) · [API Contracts](docs/api-contracts.md) · [Checklist](docs/checklist.md)
+- [Live Deployment Status](docs/live-deployment-status.md) · [Deployment Checklist](docs/deployment-checklist.md) · [Architecture Guide](docs/architecture.md) · [Architecture Decisions](docs/DECISIONS.md) · [API Contracts](docs/api-contracts.md) · [Checklist](docs/checklist.md)
+- Cloud Migration Reports (M1–M4): [M1-A](docs/phase-m1a-report.md) · [M1-B](docs/phase-m1b-report.md) · [M2](docs/phase-m2-report.md) · [M3](docs/phase-m3-report.md) · [M4 Plan](docs/phase-m4-deployment-plan.md)
 - Phase Reports: [0](docs/phase-0-report.md) · [1](docs/phase-1-report.md) · [2](docs/phase-2-report.md) · [3](docs/phase-3-report.md) · [4](docs/phase-4-report.md) · [5](docs/phase-5-report.md) · [6](docs/phase-6-report.md) · [7](docs/phase-7-report.md) · [8](docs/phase-8-report.md) · [9](docs/phase-9-report.md) · [10](docs/phase-10-report.md)
 - Walkthroughs & Interview Q&A: [0](docs/walkthrough-phase-0.md) · [1](docs/walkthrough-phase-1.md) · [2](docs/walkthrough-phase-2.md) · [3](docs/walkthrough-phase-3.md) · [4](docs/walkthrough-phase-4.md) · [5](docs/walkthrough-phase-5.md) · [6](docs/walkthrough-phase-6.md) · [7](docs/walkthrough-phase-7.md) · [8](docs/walkthrough-phase-8.md) · [9](docs/walkthrough-phase-9.md) · [10](docs/walkthrough-phase-10.md)
 

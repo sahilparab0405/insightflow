@@ -1,6 +1,8 @@
 # InsightFlow — Phase M4 Cloud Deployment Plan
 
-**Status:** Planning Only (No cloud accounts, buckets, services, code changes, or Git pushes have been executed yet.)  
+**Status:** Initial Cloud Deployment Complete *(see [live-deployment-status.md](live-deployment-status.md) and [deployment-checklist.md](deployment-checklist.md) for actual deployed service names/URLs and remaining end-to-end QA tasks)*.  
+> **Deployed vs. Planned Naming Note:** In the live Render deployment (Singapore), the Python analytics service is named `insightflow` (`https://insightflow-3wo6.onrender.com`) rather than the planning placeholder `insightflow-analytics`, the backend is `insightflow-backend` (`https://insightflow-backend-k095.onrender.com`), Supabase PostgreSQL is in **Tokyo**, and the Vercel Hobby frontend (`insightflow`) is live at `https://insightflow-nf0cxjiwd-sahilparab0405s-projects.vercel.app`.
+
 **Target Stack (`$0` / No Credit Card):**
 - **Frontend:** Vercel Hobby (`frontend/`)
 - **Main Backend:** Render Free Web Service — Docker (`backend/`)
